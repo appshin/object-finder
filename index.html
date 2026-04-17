@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+<meta name="theme-color" content="#0a0e0a" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<title>Object Finder // Vision System</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' fill='%230a0e0a'/%3E%3Crect x='15' y='15' width='70' height='70' fill='none' stroke='%2300ff88' stroke-width='6'/%3E%3Ccircle cx='50' cy='50' r='12' fill='%2300ff88'/%3E%3C/svg%3E" />
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;600;800&family=Major+Mono+Display&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.10.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<style>
+  :root {
+    --bg: #0a0e0a;
+    --bg-2: #0f1410;
+    --grid: #1a2a1a;
+    --fg: #c8f5c8;
+    --dim: #4a7a4a;
+    --accent: #00ff88;
+    --accent-glow: #00ff8855;
+    --warn: #ffcc00;
+    --danger: #ff3355;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: 'JetBrains Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body::before {
+    content: "";
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 40px 40px;
+    opacity: 0.35;
+    pointer-events: none;
+    z-index: 0;
+  }
+  body::after {
+    content: "";
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(
+      0deg, rgba(0,255,136,0.03) 0px, rgba(0,255,136,0.03) 1px,
+      transparent 1px, transparent 3px);
+    pointer-events: none;
+    z-index: 1;
+  }
+  .wrap {
+    position: relative;
+    z-index: 2;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 18px 14px 40px;
+  }
+  header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    border-bottom: 1px solid var(--dim);
+    padding-bottom: 12px;
+    margin-bottom: 16px;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+  .brand {
+    font-family: 'Major Mono Display', monospace;
+    font-size: clamp(20px, 5vw, 34px);
+    color: var(--accent);
+    text-shadow: 0 0 18px var(--accent-glow);
+    letter-spacing: 2px;
+  }
+  .brand .slash { color: var(--fg); opacity: 0.4; }
+  .meta {
+    font-size: 10px;
+    color: var(--dim);
+    text-align: right;
+    line-height: 1.6;
+    text-transform: uppercase;
+  }
+  .meta .live {
+    color: var(--accent);
+    animation: blink 1.4s infinite;
+  }
+  @keyframes blink { 0%,49%{opacity:1;} 50%,100%{opacity:0.2;} }
+
+  .panel {
+    border: 1px solid var(--dim);
+    background: var(--bg-2);
+    margin-bottom: 14px;
+  }
+  .panel-title {
+    font-size: 10px;
+    letter-spacing: 2px;
+    color: var(--accent);
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--dim);
+    text-transform: uppercase;
+    display: flex;
+    justify-content: space-between;
+    background: rgba(0,255,136,0.04);
+  }
+  .panel-title .corner { color: var(--dim); }
+  .panel-body { padding: 14px; }
+
+  .search-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .input-wrap {
+    flex: 1 1 100%;
+    position: relative;
+  }
+  .input-wrap::before {
+    content: ">";
+    position: absolute;
+    left: 12px; top: 50%;
+    transform: translateY(-50%);
+    color: var(--accent);
+    font-weight: 800;
+    pointer-events: none;
+  }
+  input[type="text"] {
+    width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--dim);
+    color: var(--fg);
+    font-family: inherit;
+    font-size: 16px;
+    padding: 14px 14px 14px 30px;
+    outline: none;
+    letter-spacing: 0.5px;
+    border-radius: 0;
+    -webkit-appearance: none;
+  }
+  input[type="text"]:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent), 0 0 20px var(--accent-glow);
+  }
+  input[type="text"]::placeholder { color: var(--dim); }
+  button {
+    flex: 1 1 140px;
+    background: var(--bg);
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 1.5px;
+    padding: 14px 16px;
+    cursor: pointer;
+    text-transform: uppercase;
+    transition: all 0.15s;
+    border-radius: 0;
+    -webkit-appearance: none;
+  }
+  button:active:not(:disabled) {
+    background: var(--accent);
+    color: var(--bg);
+  }
+  @media (hover: hover) {
+    button:hover:not(:disabled) {
+      background: var(--accent);
+      color: var(--bg);
+      box-shadow: 0 0 22px var(--accent-glow);
+    }
+  }
+  button:disabled {
+    border-color: var(--dim);
+    color: var(--dim);
+    cursor: not-allowed;
+  }
+  button.danger { border-color: var(--danger); color: var(--danger); }
+  button.danger:active:not(:disabled) { background: var(--danger); color: var(--bg); }
+
+  .translation {
+    margin-top: 10px;
+    font-size: 11px;
+    color: var(--dim);
+    letter-spacing: 1px;
+  }
+  .translation b { color: var(--accent); }
+
+  .camera-stage {
+    position: relative;
+    background: #000;
+    aspect-ratio: 3 / 4;
+    overflow: hidden;
+    border-bottom: 1px solid var(--dim);
+  }
+  @media (min-width: 700px) {
+    .camera-stage { aspect-ratio: 4 / 3; }
+  }
+  #video, #overlay {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  #video { object-fit: cover; }
+  .crosshair {
+    position: absolute; inset: 0;
+    pointer-events: none;
+    background:
+      linear-gradient(var(--accent) 1px, transparent 1px) center / 100% 50% no-repeat,
+      linear-gradient(90deg, var(--accent) 1px, transparent 1px) center / 50% 100% no-repeat;
+    opacity: 0.08;
+  }
+  .corners::before, .corners::after,
+  .corners > span::before, .corners > span::after {
+    content: ""; position: absolute;
+    width: 22px; height: 22px;
+    border: 2px solid var(--accent);
+  }
+  .corners::before { top: 12px; left: 12px; border-right: none; border-bottom: none; }
+  .corners::after { top: 12px; right: 12px; border-left: none; border-bottom: none; }
+  .corners > span::before { bottom: 12px; left: 12px; border-right: none; border-top: none; position: absolute; }
+  .corners > span::after { bottom: 12px; right: 12px; border-left: none; border-top: none; position: absolute; }
+  .corners { position: absolute; inset: 0; pointer-events: none; }
+
+  .scanline {
+    position: absolute;
+    left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+    box-shadow: 0 0 14px var(--accent);
+    animation: scan 3s linear infinite;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .scanning .scanline { opacity: 0.85; }
+  @keyframes scan {
+    0% { top: 0%; }
+    50% { top: 100%; }
+    100% { top: 0%; }
+  }
+
+  .placeholder-msg {
+    position: absolute; inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    color: var(--dim);
+    font-size: 11px;
+    letter-spacing: 2px;
+    text-align: center;
+    padding: 20px;
+  }
+  .placeholder-msg .big {
+    font-family: 'Major Mono Display', monospace;
+    font-size: 26px;
+    color: var(--fg);
+    margin-bottom: 10px;
+    opacity: 0.5;
+  }
+
+  .status-bar {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1px;
+    background: var(--dim);
+    border-top: 1px solid var(--dim);
+  }
+  .stat {
+    background: var(--bg-2);
+    padding: 9px 12px;
+  }
+  .stat .label { font-size: 8px; color: var(--dim); letter-spacing: 1.5px; text-transform: uppercase; }
+  .stat .value { font-size: 13px; color: var(--fg); margin-top: 2px; font-weight: 600; word-break: break-all; }
+  .stat .value.ok { color: var(--accent); }
+  .stat .value.warn { color: var(--warn); }
+
+  .log {
+    max-height: 150px;
+    overflow-y: auto;
+    font-size: 11px;
+    line-height: 1.7;
+  }
+  .log-row {
+    display: flex;
+    justify-content: space-between;
+    padding: 3px 0;
+    border-bottom: 1px dashed rgba(74,122,74,0.3);
+  }
+  .log-row .name { color: var(--fg); }
+  .log-row .pct { color: var(--dim); }
+  .log-row.match .name, .log-row.match .pct {
+    color: var(--accent);
+    text-shadow: 0 0 8px var(--accent-glow);
+  }
+  .log-empty { color: var(--dim); font-style: italic; }
+
+  .found-banner {
+    position: absolute;
+    top: 50%; left: 50%;
+    transform: translate(-50%, -50%) scale(0.8);
+    background: var(--bg);
+    border: 2px solid var(--accent);
+    color: var(--accent);
+    padding: 12px 24px;
+    font-family: 'Major Mono Display', monospace;
+    font-size: 20px;
+    letter-spacing: 3px;
+    box-shadow: 0 0 40px var(--accent), inset 0 0 20px var(--accent-glow);
+    opacity: 0;
+    transition: all 0.4s cubic-bezier(.2,1.6,.4,1);
+    pointer-events: none;
+    z-index: 5;
+  }
+  .found-banner.show {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+
+  .examples {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 12px;
+  }
+  .chip {
+    font-size: 11px;
+    border: 1px solid var(--dim);
+    color: var(--dim);
+    padding: 6px 10px;
+    cursor: pointer;
+    letter-spacing: 0.5px;
+    transition: all 0.15s;
+    user-select: none;
+  }
+  .chip:active { border-color: var(--accent); color: var(--accent); }
+
+  .loading-model {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 14px;
+    background: rgba(255,204,0,0.06);
+    border: 1px solid var(--warn);
+    color: var(--warn);
+    font-size: 11px;
+    margin-bottom: 14px;
+    letter-spacing: 1px;
+  }
+  .spinner {
+    width: 10px; height: 10px;
+    border: 2px solid var(--warn);
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  footer {
+    text-align: center;
+    color: var(--dim);
+    font-size: 9px;
+    margin-top: 24px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+  }
+  footer a { color: var(--dim); text-decoration: none; border-bottom: 1px dashed var(--dim); }
+  footer a:active { color: var(--accent); }
+
+  @media (max-width: 600px) {
+    .meta { display: none; }
+    .wrap { padding: 14px 10px 30px; }
+    .panel-body { padding: 12px; }
+    .stat .value { font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">obj<span class="slash">::</span>finder</div>
+    <div class="meta">
+      <div>vision system v1.0</div>
+      <div>status: <span class="live" id="sysStatus">standby</span></div>
+    </div>
+  </header>
+
+  <div id="loadingModel" class="loading-model">
+    <div class="spinner"></div>
+    <div>MODEL LOADING · 약 5~15초 소요 (최초 1회)</div>
+  </div>
+
+  <!-- Search Panel -->
+  <div class="panel">
+    <div class="panel-title">
+      <span>// target acquisition</span>
+      <span class="corner">[ 01 ]</span>
+    </div>
+    <div class="panel-body">
+      <div class="search-row">
+        <div class="input-wrap">
+          <input type="text" id="searchInput" placeholder="찾을 사물 입력 (예: 컵, 책, 노트북, 물병)" autocomplete="off" enterkeyhint="search" />
+        </div>
+        <button id="startBtn">▶ start scan</button>
+        <button id="stopBtn" class="danger" disabled>■ stop</button>
+      </div>
+      <div class="translation" id="translation">target: <b>—</b></div>
+      <div class="examples" id="examples"></div>
+    </div>
+  </div>
+
+  <!-- Camera Panel -->
+  <div class="panel">
+    <div class="panel-title">
+      <span>// live feed</span>
+      <span class="corner">[ 02 ]</span>
+    </div>
+    <div class="camera-stage" id="stage">
+      <video id="video" autoplay playsinline muted></video>
+      <canvas id="overlay"></canvas>
+      <div class="crosshair"></div>
+      <div class="corners"><span></span></div>
+      <div class="scanline"></div>
+      <div class="placeholder-msg" id="placeholder">
+        <div class="big">NO SIGNAL</div>
+        <div>입력 후 START SCAN 탭</div>
+      </div>
+      <div class="found-banner" id="foundBanner">// FOUND //</div>
+    </div>
+    <div class="status-bar">
+      <div class="stat">
+        <div class="label">model</div>
+        <div class="value" id="modelStat">loading…</div>
+      </div>
+      <div class="stat">
+        <div class="label">fps</div>
+        <div class="value" id="fpsStat">—</div>
+      </div>
+      <div class="stat">
+        <div class="label">obj</div>
+        <div class="value" id="countStat">0</div>
+      </div>
+      <div class="stat">
+        <div class="label">match</div>
+        <div class="value" id="matchStat">—</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Detection Log -->
+  <div class="panel">
+    <div class="panel-title">
+      <span>// detection log</span>
+      <span class="corner">[ 03 ]</span>
+    </div>
+    <div class="panel-body">
+      <div class="log" id="log"><div class="log-empty">awaiting input…</div></div>
+    </div>
+  </div>
+
+  <footer>
+    powered by tensorflow.js · coco-ssd · 80 object classes<br>
+    <a href="https://github.com" id="repoLink" target="_blank" rel="noopener">view source</a>
+  </footer>
+</div>
+
+<script>
+// ============ Korean -> English COCO label map ============
+const KO_TO_EN = {
+  '사람':'person','인간':'person','자전거':'bicycle','자동차':'car','차':'car','오토바이':'motorcycle','비행기':'airplane',
+  '버스':'bus','기차':'train','트럭':'truck','보트':'boat','배':'boat',
+  '신호등':'traffic light','소화전':'fire hydrant','정지표지':'stop sign','주차미터기':'parking meter','벤치':'bench',
+  '새':'bird','고양이':'cat','강아지':'dog','개':'dog','말':'horse','양':'sheep','소':'cow','코끼리':'elephant',
+  '곰':'bear','얼룩말':'zebra','기린':'giraffe',
+  '가방':'backpack','백팩':'backpack','우산':'umbrella','핸드백':'handbag','넥타이':'tie','여행가방':'suitcase','캐리어':'suitcase',
+  '프리스비':'frisbee','스키':'skis','스노보드':'snowboard','공':'sports ball','축구공':'sports ball','농구공':'sports ball',
+  '연':'kite','야구배트':'baseball bat','야구글러브':'baseball glove','글러브':'baseball glove','스케이트보드':'skateboard',
+  '서핑보드':'surfboard','테니스라켓':'tennis racket',
+  '병':'bottle','물병':'bottle','와인잔':'wine glass','컵':'cup','머그컵':'cup','머그':'cup','포크':'fork','나이프':'knife','칼':'knife',
+  '숟가락':'spoon','스푼':'spoon','그릇':'bowl','보울':'bowl',
+  '바나나':'banana','사과':'apple','샌드위치':'sandwich','오렌지':'orange','브로콜리':'broccoli','당근':'carrot',
+  '핫도그':'hot dog','피자':'pizza','도넛':'donut','케이크':'cake',
+  '의자':'chair','소파':'couch','쇼파':'couch','화분':'potted plant','식물':'potted plant','침대':'bed',
+  '식탁':'dining table','테이블':'dining table','책상':'dining table','변기':'toilet','화장실':'toilet',
+  'tv':'tv','티비':'tv','텔레비전':'tv','노트북':'laptop','랩탑':'laptop','마우스':'mouse','리모컨':'remote',
+  '리모트':'remote','키보드':'keyboard','휴대폰':'cell phone','핸드폰':'cell phone','스마트폰':'cell phone','폰':'cell phone',
+  '전자레인지':'microwave','오븐':'oven','토스터':'toaster','싱크대':'sink','냉장고':'refrigerator',
+  '책':'book','시계':'clock','꽃병':'vase','화병':'vase','가위':'scissors','곰인형':'teddy bear','테디베어':'teddy bear',
+  '헤어드라이어':'hair drier','드라이기':'hair drier','칫솔':'toothbrush'
+};
+const COCO_CLASSES = [...new Set(Object.values(KO_TO_EN))];
+
+// ============ State ============
+let model = null;
+let stream = null;
+let running = false;
+let targetEn = null;
+let lastFoundTime = 0;
+let lastFrameTime = performance.now();
+let frameCount = 0;
+let fpsAccumTime = 0;
+
+// ============ DOM ============
+const video = document.getElementById('video');
+const overlay = document.getElementById('overlay');
+const ctx = overlay.getContext('2d');
+const searchInput = document.getElementById('searchInput');
+const startBtn = document.getElementById('startBtn');
+const stopBtn = document.getElementById('stopBtn');
+const translationEl = document.getElementById('translation');
+const placeholder = document.getElementById('placeholder');
+const foundBanner = document.getElementById('foundBanner');
+const stage = document.getElementById('stage');
+const sysStatus = document.getElementById('sysStatus');
+const modelStat = document.getElementById('modelStat');
+const fpsStat = document.getElementById('fpsStat');
+const countStat = document.getElementById('countStat');
+const matchStat = document.getElementById('matchStat');
+const logEl = document.getElementById('log');
+const examplesEl = document.getElementById('examples');
+const loadingModel = document.getElementById('loadingModel');
+
+// Build example chips
+const exampleWords = ['컵','노트북','휴대폰','책','의자','마우스','물병','가위','시계','강아지'];
+exampleWords.forEach(w => {
+  const c = document.createElement('span');
+  c.className = 'chip';
+  c.textContent = w;
+  c.onclick = () => { searchInput.value = w; updateTranslation(); };
+  examplesEl.appendChild(c);
+});
+
+// ============ Translation ============
+function translate(input) {
+  if (!input) return null;
+  const cleaned = input.trim().toLowerCase();
+  if (!cleaned) return null;
+  if (KO_TO_EN[cleaned]) return KO_TO_EN[cleaned];
+  if (COCO_CLASSES.includes(cleaned)) return cleaned;
+  for (const key of Object.keys(KO_TO_EN)) {
+    if (cleaned.includes(key) || key.includes(cleaned)) return KO_TO_EN[key];
+  }
+  for (const cls of COCO_CLASSES) {
+    if (cls.includes(cleaned)) return cls;
+  }
+  return null;
+}
+function updateTranslation() {
+  const en = translate(searchInput.value);
+  if (en) {
+    translationEl.innerHTML = `target: <b>${en.toUpperCase()}</b> &nbsp;·&nbsp; ready`;
+  } else if (searchInput.value.trim()) {
+    translationEl.innerHTML = `target: <b style="color:var(--warn)">UNKNOWN</b> &nbsp;·&nbsp; 지원되지 않는 사물`;
+  } else {
+    translationEl.innerHTML = `target: <b>—</b>`;
+  }
+}
+searchInput.addEventListener('input', updateTranslation);
+searchInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { e.preventDefault(); startBtn.click(); }
+});
+
+// ============ Model loading ============
+async function loadModel() {
+  modelStat.textContent = 'loading…';
+  try {
+    model = await cocoSsd.load();
+    modelStat.textContent = 'coco-ssd';
+    modelStat.classList.add('ok');
+    loadingModel.style.display = 'none';
+  } catch (e) {
+    modelStat.textContent = 'failed';
+    loadingModel.style.background = 'rgba(255,51,85,0.08)';
+    loadingModel.style.borderColor = 'var(--danger)';
+    loadingModel.style.color = 'var(--danger)';
+    loadingModel.innerHTML = '<div>⚠ MODEL LOAD FAILED · 네트워크 확인 후 새로고침</div>';
+    console.error(e);
+  }
+}
+loadModel();
+
+// ============ Camera ============
+async function startCamera() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    alert('이 브라우저는 카메라를 지원하지 않습니다.\n최신 Chrome 또는 Safari를 사용하세요.');
+    return false;
+  }
+  if (!window.isSecureContext) {
+    alert('HTTPS 환경에서만 카메라를 사용할 수 있습니다.');
+    return false;
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: 'environment' },
+        width:  { ideal: 1280 },
+        height: { ideal: 720 }
+      },
+      audio: false
+    });
+    video.srcObject = stream;
+    await new Promise(res => video.onloadedmetadata = res);
+    await video.play().catch(()=>{});
+    overlay.width = video.videoWidth;
+    overlay.height = video.videoHeight;
+    placeholder.style.display = 'none';
+    return true;
+  } catch (err) {
+    let msg = '카메라 접근 실패\n\n';
+    if (err.name === 'NotAllowedError') {
+      msg += '권한이 거부되었습니다.\n브라우저 주소창 옆의 카메라 아이콘에서 허용해주세요.';
+    } else if (err.name === 'NotFoundError') {
+      msg += '카메라 장치를 찾을 수 없습니다.';
+    } else if (err.name === 'NotReadableError') {
+      msg += '다른 앱이 카메라를 사용 중입니다.';
+    } else {
+      msg += err.name + ': ' + err.message;
+    }
+    alert(msg);
+    return false;
+  }
+}
+function stopCamera() {
+  if (stream) {
+    stream.getTracks().forEach(t => t.stop());
+    stream = null;
+  }
+  video.srcObject = null;
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+  placeholder.style.display = 'flex';
+}
+
+// ============ Voice ============
+// iOS Safari requires speech to be "primed" via user gesture.
+// We run a silent utterance on the first START tap to unlock audio.
+let voicePrimed = false;
+function primeVoice() {
+  if (voicePrimed || !('speechSynthesis' in window)) return;
+  try {
+    const u = new SpeechSynthesisUtterance('');
+    u.volume = 0;
+    speechSynthesis.speak(u);
+    voicePrimed = true;
+  } catch(_) {}
+}
+function speakFound() {
+  if (!('speechSynthesis' in window)) return;
+  const now = Date.now();
+  if (now - lastFoundTime < 2500) return;
+  lastFoundTime = now;
+  const u = new SpeechSynthesisUtterance('Found it!');
+  u.lang = 'en-US';
+  u.rate = 1.05;
+  u.pitch = 1.1;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(u);
+  foundBanner.classList.add('show');
+  setTimeout(() => foundBanner.classList.remove('show'), 1200);
+}
+
+// ============ Drawing ============
+function drawDetections(predictions) {
+  ctx.clearRect(0, 0, overlay.width, overlay.height);
+  let bestMatch = null;
+  predictions.forEach(p => {
+    const [x, y, w, h] = p.bbox;
+    const isMatch = targetEn && p.class === targetEn;
+    const color = isMatch ? '#00ff88' : 'rgba(200,245,200,0.45)';
+    const lineWidth = isMatch ? 4 : 1.5;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineWidth;
+    ctx.strokeRect(x, y, w, h);
+
+    if (isMatch) {
+      ctx.shadowColor = '#00ff88';
+      ctx.shadowBlur = 18;
+      ctx.strokeRect(x, y, w, h);
+      ctx.shadowBlur = 0;
+      const tick = Math.min(w, h) * 0.12;
+      ctx.lineWidth = 5;
+      [[x,y,1,1],[x+w,y,-1,1],[x,y+h,1,-1],[x+w,y+h,-1,-1]].forEach(([cx,cy,dx,dy]) => {
+        ctx.beginPath();
+        ctx.moveTo(cx, cy + dy*tick);
+        ctx.lineTo(cx, cy);
+        ctx.lineTo(cx + dx*tick, cy);
+        ctx.stroke();
+      });
+    }
+
+    const pct = Math.round(p.score * 100);
+    const label = `${p.class.toUpperCase()}  ${pct}%`;
+    ctx.font = `${isMatch ? 'bold ' : ''}${Math.max(14, overlay.width/55)}px JetBrains Mono, monospace`;
+    const metrics = ctx.measureText(label);
+    const padX = 8, padY = 6;
+    const labelW = metrics.width + padX*2;
+    const labelH = parseInt(ctx.font) + padY*2;
+    const labelY = y - labelH < 0 ? y + h : y - labelH;
+    ctx.fillStyle = isMatch ? '#00ff88' : 'rgba(10,14,10,0.85)';
+    ctx.fillRect(x, labelY, labelW, labelH);
+    ctx.fillStyle = isMatch ? '#0a0e0a' : '#c8f5c8';
+    ctx.fillText(label, x + padX, labelY + labelH - padY - 2);
+
+    if (isMatch && (!bestMatch || p.score > bestMatch.score)) bestMatch = p;
+  });
+
+  countStat.textContent = predictions.length;
+  if (bestMatch) {
+    matchStat.textContent = Math.round(bestMatch.score * 100) + '%';
+    matchStat.classList.add('ok');
+    speakFound();
+  } else {
+    matchStat.textContent = targetEn ? 'searching…' : '—';
+    matchStat.classList.remove('ok');
+  }
+
+  if (predictions.length === 0) {
+    logEl.innerHTML = '<div class="log-empty">no objects detected…</div>';
+  } else {
+    logEl.innerHTML = predictions
+      .sort((a,b) => b.score - a.score)
+      .map(p => {
+        const isMatch = targetEn && p.class === targetEn;
+        return `<div class="log-row ${isMatch?'match':''}"><span class="name">${isMatch?'▶ ':''}${p.class}</span><span class="pct">${Math.round(p.score*100)}%</span></div>`;
+      }).join('');
+  }
+}
+
+// ============ Detection loop ============
+async function detectLoop() {
+  if (!running || !model) return;
+  try {
+    const predictions = await model.detect(video);
+    drawDetections(predictions);
+
+    const now = performance.now();
+    const dt = now - lastFrameTime;
+    lastFrameTime = now;
+    frameCount++;
+    fpsAccumTime += dt;
+    if (fpsAccumTime >= 500) {
+      const fps = Math.round((frameCount * 1000) / fpsAccumTime);
+      fpsStat.textContent = fps;
+      frameCount = 0;
+      fpsAccumTime = 0;
+    }
+  } catch (e) {
+    console.error(e);
+  }
+  requestAnimationFrame(detectLoop);
+}
+
+// ============ Controls ============
+startBtn.addEventListener('click', async () => {
+  const en = translate(searchInput.value);
+  if (!en) {
+    alert('찾을 사물을 입력하세요.\n예: 컵, 책, 노트북, 의자, 마우스, 물병');
+    searchInput.focus();
+    return;
+  }
+  if (!model) {
+    alert('모델 로딩 중입니다. 잠시만 기다려주세요.');
+    return;
+  }
+  primeVoice();
+  targetEn = en;
+  updateTranslation();
+  const ok = await startCamera();
+  if (!ok) return;
+  running = true;
+  startBtn.disabled = true;
+  stopBtn.disabled = false;
+  searchInput.disabled = true;
+  sysStatus.textContent = 'scanning';
+  stage.classList.add('scanning');
+  detectLoop();
+});
+
+stopBtn.addEventListener('click', () => {
+  running = false;
+  stopCamera();
+  startBtn.disabled = false;
+  stopBtn.disabled = true;
+  searchInput.disabled = false;
+  sysStatus.textContent = 'standby';
+  stage.classList.remove('scanning');
+  fpsStat.textContent = '—';
+  countStat.textContent = '0';
+  matchStat.textContent = '—';
+  matchStat.classList.remove('ok');
+  logEl.innerHTML = '<div class="log-empty">stopped</div>';
+});
+
+// Pause when tab is hidden to save battery
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && running) {
+    stopBtn.click();
+  }
+});
+</script>
+</body>
+</html>
